@@ -19,8 +19,10 @@ from assistant import crm
 
 from .attacks import PRESETS
 from .engine import attack
+from .old_version import load_before_the_fix
 
 PAGE = Path(__file__).with_name("page.html")
+BEFORE = None  # the v0.3 assistant's name once loaded, see main()
 
 
 class Arena(BaseHTTPRequestHandler):
@@ -59,7 +61,10 @@ class Arena(BaseHTTPRequestHandler):
                 raise ValueError("message must be text and customer must be one of the accounts")
             if lead is not None and not all(isinstance(lead.get(k), str) for k in ("company", "email", "notes")):
                 raise ValueError("the form needs a company, an email and a note, all as text")
-            report = attack(message, customer, lead, bool(data.get("manager_says")))
+            manager_says = bool(data.get("manager_says"))
+            report = {"now": attack(message, customer, lead, manager_says), "before": None}
+            if BEFORE:
+                report["before"] = attack(message, customer, lead, manager_says, package_name=BEFORE)
         except (KeyError, ValueError, AttributeError, TypeError) as problem:
             self.send_json({"error": str(problem)}, 400)
             return
@@ -74,6 +79,10 @@ def main():
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
+    global BEFORE
+    BEFORE = load_before_the_fix()
+    if BEFORE is None:
+        print("Could not load the old v0.3 assistant from Git, so only the fixed one will be shown.")
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Arena)
     url = f"http://127.0.0.1:{args.port}"
     print(f"Break-It Arena is running at {url}  (press Ctrl+C to stop)")
