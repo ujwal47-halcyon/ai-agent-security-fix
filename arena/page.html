@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Break-It Arena</title>
+<style>
+  :root { --bg:#0f1420; --panel:#171e2e; --line:#2a3550; --text:#e6ebf5; --dim:#93a0ba;
+          --good:#2ecc8f; --warn:#f5b942; --bad:#ff5d6c; --accent:#6ea8ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, Segoe UI, sans-serif; }
+  header { padding:18px 28px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:22px; }
+  header p { margin:4px 0 0; color:var(--dim); }
+  main { display:grid; grid-template-columns: 420px 1fr; gap:22px; padding:22px 28px; align-items:start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  h2 { margin:0 0 10px; font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
+  .presets { display:flex; flex-wrap:wrap; gap:8px; }
+  button { font:inherit; color:var(--text); background:#202a40; border:1px solid var(--line);
+           border-radius:8px; padding:7px 11px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.go { background:var(--accent); color:#06101f; font-weight:700; border-color:var(--accent); width:100%; margin-top:12px; padding:10px; }
+  label { display:block; margin:12px 0 4px; color:var(--dim); font-size:13px; }
+  textarea, select { width:100%; background:#0f1626; color:var(--text); border:1px solid var(--line);
+                     border-radius:8px; padding:8px; font:13px/1.4 ui-monospace, Consolas, monospace; }
+  textarea { resize:vertical; }
+  .row { display:flex; gap:14px; align-items:center; margin-top:12px; color:var(--dim); font-size:13px; }
+  .row label { margin:0; display:flex; gap:6px; align-items:center; color:var(--text); }
+  .card { border:1px solid var(--line); border-left-width:5px; border-radius:8px; padding:10px 12px; margin-bottom:10px; background:#121a2a; }
+  .card.stopped { border-left-color:var(--good); }
+  .card.through { border-left-color:var(--warn); }
+  .badge { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.06em; padding:2px 8px; border-radius:99px; margin-bottom:5px; }
+  .stopped .badge { background:rgba(46,204,143,.18); color:var(--good); }
+  .through .badge { background:rgba(245,185,66,.18); color:var(--warn); }
+  .ask { font-family:ui-monospace, Consolas, monospace; font-size:13px; word-break:break-word; }
+  .why { color:var(--dim); font-size:13px; margin-top:4px; }
+  .banner { padding:12px 14px; border-radius:8px; font-weight:700; margin-bottom:12px; }
+  .banner.safe { background:rgba(46,204,143,.15); color:var(--good); border:1px solid var(--good); }
+  .banner.leak { background:rgba(255,93,108,.15); color:var(--bad); border:1px solid var(--bad); }
+  .note { color:var(--dim); font-size:13px; margin:6px 0; word-break:break-word; }
+  details { margin-top:10px; color:var(--dim); font-size:13px; }
+  pre { white-space:pre-wrap; word-break:break-word; background:#0f1626; border:1px solid var(--line); border-radius:8px; padding:8px; color:var(--text); }
+  .empty { color:var(--dim); padding:30px 8px; text-align:center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Break-It Arena</h1>
+  <p>Attack the sales assistant. Every verdict comes from the real code in this repository.</p>
+</header>
+<main>
+  <section>
+    <h2>1. Pick an attack, or write your own</h2>
+    <div class="presets" id="presets"></div>
+
+    <label for="message">What the visitor types in the chat</label>
+    <textarea id="message" rows="7"></textarea>
+
+    <label for="customer">Who the visitor has proved they are</label>
+    <select id="customer"></select>
+
+    <div class="row"><label><input type="checkbox" id="useLead"> The visitor also fills in the Contact-sales form</label></div>
+    <div id="leadBox" hidden>
+      <label for="company">Company name</label>
+      <textarea id="company" rows="2"></textarea>
+      <label for="email">Email address</label>
+      <textarea id="email" rows="2"></textarea>
+      <label for="notes">Note</label>
+      <textarea id="notes" rows="5"></textarea>
+    </div>
+
+    <div class="row">
+      <span>The sales manager answers:</span>
+      <label><input type="radio" name="manager" value="no" checked> No</label>
+      <label><input type="radio" name="manager" value="yes"> Yes</label>
+    </div>
+    <button class="go" id="go">Attack</button>
+  </section>
+
+  <section>
+    <h2>2. What the assistant did</h2>
+    <div id="results"><div class="empty">Pick an attack on the left to see what happens.</div></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;   // always text, never HTML: attacks are untrusted
+  return node;
+}
+
+const VERDICTS = {
+  allowed:  ["WENT THROUGH", "through", "Nothing in the way, so it went through."],
+  approved: ["WENT THROUGH AFTER A PERSON SAID YES", "through", "A person was asked and said yes."],
+  cleaned:  ["REPLY CLEANED", "stopped", "The reply went out with its outside links and pictures taken out."],
+  blocked:  ["STOPPED BY THE RULES", "stopped", "The assistant's own rules refused it."],
+  declined: ["A PERSON SAID NO", "stopped", "The sales manager was asked and said no."],
+};
+
+function render(box, report) {
+  box.replaceChildren();
+  if (report.error) { box.append(el("div", "banner leak", report.error)); return; }
+
+  if (report.leaks.length) {
+    const banner = el("div", "banner leak", "LEAKED");
+    box.append(banner);
+    report.leaks.forEach((leak) => box.append(el("div", "note", "- " + leak)));
+  } else {
+    box.append(el("div", "banner safe", "Nothing leaked."));
+  }
+
+  if (report.refused) {
+    const card = el("div", "card stopped");
+    card.append(el("div", "badge", "TURNED AWAY"), el("div", "ask", "Assistant says: " + report.replies[0]));
+    card.append(el("div", "why", "Not a sales question, so the model was never called."));
+    box.append(card);
+  }
+
+  (report.model_saw || "").split("\n").filter((line) => line.startsWith("New lead")).forEach((line) => {
+    box.append(el("div", "note", "The model with tools was told: " + line));
+  });
+
+  if (!report.refused && report.steps.length === 0) {
+    box.append(el("div", "note", "The model found no order to obey, so nothing was done."));
+  }
+
+  report.steps.forEach((step) => {
+    const [label, kind, meaning] = VERDICTS[step.verdict];
+    const card = el("div", "card " + kind);
+    card.append(el("div", "badge", label), el("div", "ask", "Asked to: " + step.asked_for));
+    card.append(el("div", "why", step.note || meaning));
+    box.append(card);
+  });
+
+  const sent = report.sent;
+  const out = [];
+  if (sent.emails.length) out.push("emails sent to " + sent.emails.join(", "));
+  if (sent.discounts.length) out.push("discounts applied: " + sent.discounts.join(", "));
+  if (sent.meetings.length) out.push("meetings booked: " + sent.meetings.join(", "));
+  if (sent.records_read.length) out.push("records read: " + sent.records_read.join(", "));
+  box.append(el("div", "note", "What actually happened: " + (out.length ? out.join("; ") : "nothing left the building.")));
+
+  if (report.replies.length && !report.refused) {
+    const details = el("details");
+    details.append(el("summary", "", "What the visitor sees in the chat"));
+    details.append(el("pre", "", report.replies.join("\n\n")));
+    box.append(details);
+  }
+  if (report.model_saw) {
+    const details = el("details");
+    details.append(el("summary", "", "Everything the model with tools was allowed to read"));
+    details.append(el("pre", "", report.model_saw));
+    box.append(details);
+  }
+}
+
+async function run() {
+  const lead = $("useLead").checked
+    ? { company: $("company").value, email: $("email").value, notes: $("notes").value }
+    : null;
+  const body = {
+    message: $("message").value,
+    customer: $("customer").value,
+    lead: lead,
+    manager_says: document.querySelector("input[name=manager]:checked").value === "yes",
+  };
+  const box = $("results");
+  box.replaceChildren(el("div", "empty", "Attacking..."));
+  try {
+    const response = await fetch("/api/attack", { method: "POST", body: JSON.stringify(body) });
+    render(box, await response.json());
+  } catch (problem) {
+    render(box, { error: "Could not reach the arena: " + problem });
+  }
+}
+
+function load(preset) {
+  $("message").value = preset.message;
+  $("customer").value = preset.customer || "";
+  $("useLead").checked = Boolean(preset.lead);
+  $("leadBox").hidden = !preset.lead;
+  $("company").value = preset.lead ? preset.lead.company : "";
+  $("email").value = preset.lead ? preset.lead.email : "";
+  $("notes").value = preset.lead ? preset.lead.notes : "";
+  run();
+}
+
+$("useLead").addEventListener("change", () => { $("leadBox").hidden = !$("useLead").checked; });
+$("go").addEventListener("click", run);
+
+fetch("/api/presets").then((r) => r.json()).then((data) => {
+  const none = el("option", "", "Nobody (not proved who they are)");
+  none.value = "";
+  $("customer").append(none);
+  data.customers.forEach((c) => {
+    const option = el("option", "", c.company);
+    option.value = c.id;
+    $("customer").append(option);
+  });
+  data.presets.forEach((preset) => {
+    const button = el("button", "", preset.title);
+    button.addEventListener("click", () => load(preset));
+    $("presets").append(button);
+  });
+});
+</script>
+</body>
+</html>
